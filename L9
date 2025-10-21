@@ -1,0 +1,223 @@
+/* ============================================================================
+ * Archivo: principal.c
+ * Descripción: Control del sistema de archivos en tarjeta SD mediante UART.
+ * Autor: (Tu nombre)
+ * Fecha: 2025
+ * ============================================================================
+ */
+
+#include "main.h"
+#include "fatfs.h"
+
+/* ---------------------------------------------------------------------------
+ * Inclusiones adicionales
+ * ---------------------------------------------------------------------------*/
+#include "fatfs_sd.h"
+#include "string.h"
+#include "stdio.h"
+
+/* ---------------------------------------------------------------------------
+ * Definiciones y variables globales
+ * ---------------------------------------------------------------------------*/
+SPI_HandleTypeDef hspi1;
+UART_HandleTypeDef huart2;
+
+FATFS sistema_fs;
+FIL archivo;
+FRESULT resultado;
+char buffer_tx[100];
+char dato_rx;
+char linea_lectura[128];
+
+/* ---------------------------------------------------------------------------
+ * Prototipos de funciones
+ * ---------------------------------------------------------------------------*/
+void Inicializar_Sistema(void);
+void Enviar_UART(const char *cadena);
+void Mostrar_Menu(void);
+void Leer_Archivo_SD(const char *nombre);
+
+/* ---------------------------------------------------------------------------
+ * Funciones personalizadas
+ * ---------------------------------------------------------------------------*/
+
+/**
+ * @brief Envía una cadena de texto por UART2.
+ */
+void Enviar_UART(const char *cadena) {
+    HAL_UART_Transmit(&huart2, (uint8_t *)cadena, strlen(cadena), 200);
+}
+
+/**
+ * @brief Muestra el menú principal por la terminal.
+ */
+void Mostrar_Menu(void) {
+    Enviar_UART("\r\n=====================================\r\n");
+    Enviar_UART("           MENU DE ARCHIVOS\r\n");
+    Enviar_UART("=====================================\r\n");
+    Enviar_UART("1. Mostrar Pacman\r\n");
+    Enviar_UART("2. Mostrar Calabaza\r\n");
+    Enviar_UART("3. Mostrar Camisa\r\n");
+    Enviar_UART("-------------------------------------\r\n");
+    Enviar_UART("Ingrese una opción: ");
+}
+
+/**
+ * @brief Lee y muestra el contenido de un archivo en la SD.
+ */
+void Leer_Archivo_SD(const char *nombre) {
+    if (f_open(&archivo, nombre, FA_READ) == FR_OK) {
+        sprintf(buffer_tx, "\r\nLeyendo archivo: %s\r\n", nombre);
+        Enviar_UART(buffer_tx);
+
+        while (f_gets(linea_lectura, sizeof(linea_lectura), &archivo)) {
+            Enviar_UART(linea_lectura);
+        }
+
+        f_close(&archivo);
+        Enviar_UART("\r\n--- Fin del archivo ---\r\n");
+    } else {
+        sprintf(buffer_tx, "No se pudo abrir: %s\r\n", nombre);
+        Enviar_UART(buffer_tx);
+    }
+}
+
+/* ---------------------------------------------------------------------------
+ * Función principal
+ * ---------------------------------------------------------------------------*/
+int main(void) {
+    HAL_Init();
+    SystemClock_Config();
+    MX_GPIO_Init();
+    MX_USART2_UART_Init();
+    MX_SPI1_Init();
+    MX_FATFS_Init();
+
+    HAL_Delay(400);
+    Enviar_UART("\r\n[INICIO] Sistema SD en ejecución...\r\n");
+
+    if (f_mount(&sistema_fs, "", 0) == FR_OK)
+        Enviar_UART("Tarjeta SD montada correctamente.\r\n");
+    else
+        Enviar_UART("Error: No se detecta la tarjeta SD.\r\n");
+
+    Mostrar_Menu();
+
+    while (1) {
+        HAL_UART_Receive(&huart2, (uint8_t *)&dato_rx, 1, HAL_MAX_DELAY);
+
+        switch (dato_rx) {
+        case '1':
+            Leer_Archivo_SD("pacman.txt");
+            break;
+        case '2':
+            Leer_Archivo_SD("calabaza.txt");
+            break;
+        case '3':
+            Leer_Archivo_SD("camisa.txt");
+            break;
+        default:
+            Enviar_UART("\r\nOpción no válida, intente de nuevo.\r\n");
+            break;
+        }
+
+        Mostrar_Menu();
+    }
+}
+
+/* ---------------------------------------------------------------------------
+ * Configuraciones de reloj y periféricos
+ * (idénticas a las generadas por CubeIDE)
+ * ---------------------------------------------------------------------------*/
+void SystemClock_Config(void) {
+    RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+    RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+
+    __HAL_RCC_PWR_CLK_ENABLE();
+    __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE3);
+
+    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+    RCC_OscInitStruct.HSIState = RCC_HSI_ON;
+    RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+    RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
+    RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSI;
+    RCC_OscInitStruct.PLL.PLLM = 8;
+    RCC_OscInitStruct.PLL.PLLN = 80;
+    RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;
+    RCC_OscInitStruct.PLL.PLLQ = 2;
+    RCC_OscInitStruct.PLL.PLLR = 2;
+    if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) {
+        Error_Handler();
+    }
+
+    RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK |
+                                  RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
+    RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+    RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+    RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
+    RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+
+    if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK) {
+        Error_Handler();
+    }
+}
+
+/* ---------------------------------------------------------------------------
+ * Inicialización de SPI1, UART2 y GPIO (sin cambios relevantes)
+ * ---------------------------------------------------------------------------*/
+
+static void MX_SPI1_Init(void) {
+    hspi1.Instance = SPI1;
+    hspi1.Init.Mode = SPI_MODE_MASTER;
+    hspi1.Init.Direction = SPI_DIRECTION_2LINES;
+    hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
+    hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
+    hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
+    hspi1.Init.NSS = SPI_NSS_SOFT;
+    hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_8;
+    hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
+    hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
+    hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+    hspi1.Init.CRCPolynomial = 10;
+    if (HAL_SPI_Init(&hspi1) != HAL_OK) {
+        Error_Handler();
+    }
+}
+
+static void MX_USART2_UART_Init(void) {
+    huart2.Instance = USART2;
+    huart2.Init.BaudRate = 115200;
+    huart2.Init.WordLength = UART_WORDLENGTH_8B;
+    huart2.Init.StopBits = UART_STOPBITS_1;
+    huart2.Init.Parity = UART_PARITY_NONE;
+    huart2.Init.Mode = UART_MODE_TX_RX;
+    huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+    huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+    if (HAL_UART_Init(&huart2) != HAL_OK) {
+        Error_Handler();
+    }
+}
+
+static void MX_GPIO_Init(void) {
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+
+    __HAL_RCC_GPIOH_CLK_ENABLE();
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+
+    HAL_GPIO_WritePin(SD_SS_GPIO_Port, SD_SS_Pin, GPIO_PIN_SET);
+
+    GPIO_InitStruct.Pin = SD_SS_Pin;
+    GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+    GPIO_InitStruct.Pull = GPIO_NOPULL;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_MEDIUM;
+    HAL_GPIO_Init(SD_SS_GPIO_Port, &GPIO_InitStruct);
+}
+
+/* ---------------------------------------------------------------------------
+ * Manejo de errores
+ * ---------------------------------------------------------------------------*/
+void Error_Handler(void) {
+    __disable_irq();
+    while (1) {}
+}
